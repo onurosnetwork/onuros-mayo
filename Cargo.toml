@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mayo-core",
+    "onuros-mayo-core",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Onuros Network <dev@onuros.com>"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/onuros-network/onuros-mayo"
+description = "Pure-Rust high-performance MAYO-3 cryptographic engine for Wormhole Chain"
+
+[profile.release]
+lto = "fat"

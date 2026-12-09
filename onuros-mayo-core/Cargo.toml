@@ -1,0 +1,13 @@
+﻿[package]
+name = "onuros-mayo-core"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+subtle = { version = "2", default-features = false }
+zeroize = { version = "1", default-features = false, features = ["derive"] }
+
+[features]
+default = ["std"]
+std = ["subtle/std", "zeroize/std"]
