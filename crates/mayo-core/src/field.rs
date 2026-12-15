@@ -63,14 +63,33 @@ impl GF16 {
     /// Computes multiplicative inverse in GF(16)
     #[inline(always)]
     pub const fn inv(self) -> Self {
-        Self(INV_TABLE[(self.0 & 0x0F) as usize])
+        { let a2 = self.mul_ct(self); let a4 = a2.mul_ct(a2); let a6 = a4.mul_ct(a2); let a8 = a4.mul_ct(a4); a8.mul_ct(a6) }
     }
 
     /// Constant-time select: returns `a` if `choice == 1`, else `b`
     #[inline(always)]
     pub const fn select(a: Self, b: Self, choice: u8) -> Self {
-        let mask = (choice as i8).wrapping_neg() as u8;
+        let mask = 0u8.wrapping_sub(choice & 1);
         Self((a.0 & mask) | (b.0 & !mask))
+    }
+    /// Fixed-iteration, branch-free GF(16) multiplication.
+    #[inline(always)]
+    const fn mul_ct(self, rhs: Self) -> Self {
+        let mut a = self.0 & 0x0F;
+        let mut b = rhs.0 & 0x0F;
+        let mut acc = 0u8;
+        let mut i = 0;
+        while i < 4 {
+            let bit_mask = 0u8.wrapping_sub(b & 1);
+            acc ^= a & bit_mask;
+            let carry = (a >> 3) & 1;
+            a = (a << 1) & 0x0F;
+            let reduce_mask = 0u8.wrapping_sub(carry);
+            a ^= 0x03 & reduce_mask;
+            b >>= 1;
+            i += 1;
+        }
+        Self(acc & 0x0F)
     }
 }
 
@@ -116,7 +135,7 @@ impl Mul for GF16 {
     type Output = Self;
     #[inline(always)]
     fn mul(self, rhs: Self) -> Self {
-        Self(MUL_TABLE[(self.0 & 0x0F) as usize][(rhs.0 & 0x0F) as usize])
+        self.mul_ct(rhs)
     }
 }
 
