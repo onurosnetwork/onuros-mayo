@@ -55,23 +55,30 @@ impl GF16 {
         self.0
     }
 
+    /// Returns a branchable boolean; do not use this predicate on secret values.
     #[inline(always)]
     pub const fn is_zero(self) -> bool {
         self.0 == 0
     }
 
-    /// Computes multiplicative inverse in GF(16)
+    /// Computes the multiplicative inverse with fixed-operation exponentiation.
+    /// Zero maps to zero; no secret-indexed lookup is used.
     #[inline(always)]
     pub const fn inv(self) -> Self {
-        { let a2 = self.mul_ct(self); let a4 = a2.mul_ct(a2); let a6 = a4.mul_ct(a2); let a8 = a4.mul_ct(a4); a8.mul_ct(a6) }
+        let a2 = self.mul_ct(self);
+        let a4 = a2.mul_ct(a2);
+        let a6 = a4.mul_ct(a2);
+        let a8 = a4.mul_ct(a4);
+        a8.mul_ct(a6)
     }
 
-    /// Constant-time select: returns `a` if `choice == 1`, else `b`
+    /// Constant-time select. The caller must provide a canonical 0-or-1 choice.
     #[inline(always)]
     pub const fn select(a: Self, b: Self, choice: u8) -> Self {
         let mask = 0u8.wrapping_sub(choice & 1);
         Self((a.0 & mask) | (b.0 & !mask))
     }
+
     /// Fixed-iteration, branch-free GF(16) multiplication.
     #[inline(always)]
     const fn mul_ct(self, rhs: Self) -> Self {
@@ -182,6 +189,18 @@ mod tests {
             assert_eq!(x * GF16::ONE, x);
             if a > 0 {
                 assert_eq!(x * x.inv(), GF16::ONE, "Inversion failed for {a}");
+            }
+        }
+    }
+
+    #[test]
+    fn branchless_multiplication_matches_reference_table() {
+        for a in 0u8..16 {
+            for b in 0u8..16 {
+                assert_eq!(
+                    (GF16::new(a) * GF16::new(b)).value(),
+                    MUL_TABLE[a as usize][b as usize]
+                );
             }
         }
     }
