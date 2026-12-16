@@ -46,7 +46,7 @@ fn parse_response_file(input: &str) -> Result<Vec<ResponseEntry>, &'static str> 
                 let bytes = hex::decode(value).map_err(|_| "invalid secret seed hex")?;
                 sk = Some(bytes.try_into().map_err(|_| "invalid secret seed length")?);
             }
-            "smlen" => {},
+            "smlen" => {}
             "sm" => {
                 let entry = ResponseEntry {
                     count: count.take().ok_or("missing count")?,
