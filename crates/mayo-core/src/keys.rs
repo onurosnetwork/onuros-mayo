@@ -24,7 +24,7 @@ impl core::fmt::Debug for MayoAddress {
 
 impl core::fmt::Display for MayoAddress {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "onrs_m3_{}", hex::encode(&self.0[..8]))
+        write!(f, "ONRS_{}", hex::encode(self.0))
     }
 }
 
@@ -40,6 +40,18 @@ impl MayoAddress {
 
     pub fn as_bytes(&self) -> &[u8; MAYO3_ADDRESS_BYTES] {
         &self.0
+    }
+
+    /// Parses the canonical 32-byte hexadecimal Onuros address.
+    pub fn from_str(value: &str) -> Result<Self, &'static str> {
+        let encoded = value.strip_prefix("ONRS_").ok_or("Address must use the ONRS_ prefix")?;
+        let decoded = hex::decode(encoded).map_err(|_| "Address must contain valid hexadecimal")?;
+        if decoded.len() != MAYO3_ADDRESS_BYTES {
+            return Err("Address must encode exactly 32 bytes");
+        }
+        let mut bytes = [0u8; MAYO3_ADDRESS_BYTES];
+        bytes.copy_from_slice(&decoded);
+        Ok(Self(bytes))
     }
 }
 
