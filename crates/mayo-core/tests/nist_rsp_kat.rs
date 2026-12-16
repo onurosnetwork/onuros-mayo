@@ -39,7 +39,9 @@ impl NistRspParser {
             let mut sm = None;
 
             for line in record.lines() {
-                let Some((key, value)) = line.trim().split_once('=') else { continue };
+                let Some((key, value)) = line.trim().split_once('=') else {
+                    continue;
+                };
                 let value = value.trim();
                 match key.trim() {
                     "count" => count = Some(value.parse::<usize>().map_err(|_| "Invalid count")?),
@@ -54,8 +56,19 @@ impl NistRspParser {
                 }
             }
 
-            let (Some(count), Some(seed), Some(mlen), Some(msg), Some(pk), Some(sk), Some(smlen), Some(sm)) =
-                (count, seed, mlen, msg, pk, sk, smlen, sm) else { continue };
+            let (
+                Some(count),
+                Some(seed),
+                Some(mlen),
+                Some(msg),
+                Some(pk),
+                Some(sk),
+                Some(smlen),
+                Some(sm),
+            ) = (count, seed, mlen, msg, pk, sk, smlen, sm)
+            else {
+                continue;
+            };
 
             if seed.len() != 48
                 || msg.len() != mlen
@@ -64,12 +77,22 @@ impl NistRspParser {
                 || sm.len() != smlen
                 || smlen != mlen + MAYO3_SIGNATURE_BYTES
             {
-                return Err(format!("Invalid MAYO-3 KAT record {count}: field length mismatch"));
+                return Err(format!(
+                    "Invalid MAYO-3 KAT record {count}: field length mismatch"
+                ));
             }
 
             let mut sk_array = [0u8; MAYO3_SECRET_KEY_BYTES];
             sk_array.copy_from_slice(&sk);
-            entries.push(NistKatEntry { count, seed, mlen, msg, pk, sk: sk_array, sm });
+            entries.push(NistKatEntry {
+                count,
+                seed,
+                mlen,
+                msg,
+                pk,
+                sk: sk_array,
+                sm,
+            });
         }
 
         if entries.is_empty() {
@@ -91,15 +114,18 @@ fn verifies_official_nist_mayo3_known_answer_vector() {
 
     let keypair = MayoKeyPair::from_seed(&entry.sk)
         .expect("official compact secret key must derive a keypair");
-    assert_eq!(keypair.public_key.as_bytes().as_slice(), entry.pk.as_slice());
+    assert_eq!(
+        keypair.public_key.as_bytes().as_slice(),
+        entry.pk.as_slice()
+    );
 
     let signature_bytes: [u8; MAYO3_SIGNATURE_BYTES] = entry.sm[..MAYO3_SIGNATURE_BYTES]
         .try_into()
         .expect("validated signature length");
     assert_eq!(&entry.sm[MAYO3_SIGNATURE_BYTES..], entry.msg.as_slice());
 
-    let signature = MayoSignature::from_bytes(&signature_bytes)
-        .expect("official NIST signature must parse");
+    let signature =
+        MayoSignature::from_bytes(&signature_bytes).expect("official NIST signature must parse");
     assert!(
         keypair.public_key.verify(&entry.msg, &signature),
         "MAYO-3 implementation must verify the official NIST signature"
