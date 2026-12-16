@@ -16,7 +16,7 @@ impl core::fmt::Debug for GF16 {
 
 /// Precomputed multiplication table for GF(16): (a * b)
 /// Generated using polynomial modulus x^4 + x + 1 (0x13).
-pub const MUL_TABLE: [[u8; 16]; 16] = [
+const MUL_TABLE: [[u8; 16]; 16] = [
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
     [0, 2, 4, 6, 8, 10, 12, 14, 3, 1, 7, 5, 11, 9, 15, 13],
@@ -33,12 +33,6 @@ pub const MUL_TABLE: [[u8; 16]; 16] = [
     [0, 13, 9, 4, 1, 12, 8, 5, 2, 15, 11, 6, 3, 14, 10, 7],
     [0, 14, 15, 1, 13, 3, 2, 12, 9, 7, 6, 8, 4, 10, 11, 5],
     [0, 15, 13, 2, 9, 6, 4, 11, 1, 14, 12, 3, 8, 7, 5, 10],
-];
-
-/// Multiplicative inverse table for non-zero elements: a * INV_TABLE[a] = 1
-pub const INV_TABLE: [u8; 16] = [
-    0, // 0 has no inverse, mapped to 0
-    1, 9, 14, 13, 11, 7, 6, 15, 2, 12, 5, 10, 4, 3, 8,
 ];
 
 impl GF16 {
