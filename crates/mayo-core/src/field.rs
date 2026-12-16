@@ -149,7 +149,7 @@ impl Mul for GF16 {
 impl MulAssign for GF16 {
     #[inline(always)]
     fn mul_assign(&mut self, rhs: Self) {
-        self.0 = MUL_TABLE[(self.0 & 0x0F) as usize][(rhs.0 & 0x0F) as usize];
+        self.0 = (*self * rhs).0;
     }
 }
 
@@ -201,6 +201,17 @@ mod tests {
                     (GF16::new(a) * GF16::new(b)).value(),
                     MUL_TABLE[a as usize][b as usize]
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn multiplication_assignment_matches_constant_time_multiplication() {
+        for a in 0u8..16 {
+            for b in 0u8..16 {
+                let mut assigned = GF16::new(a);
+                assigned *= GF16::new(b);
+                assert_eq!(assigned, GF16::new(a) * GF16::new(b));
             }
         }
     }
