@@ -62,7 +62,7 @@ impl GF16 {
 
     /// Computes multiplicative inverse in GF(16)
     #[inline(always)]
-    pub const fn inv(self) -> Self {
+    pub fn inv(self) -> Self {
         // Fixed addition chain for a^14 in GF(16); no secret-indexed table access.
         let a2 = self * self;
         let a4 = a2 * a2;
