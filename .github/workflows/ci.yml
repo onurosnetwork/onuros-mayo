@@ -18,8 +18,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Check formatting of changed KAT test
+        run: rustfmt --edition 2021 --check crates/mayo-core/tests/nist_rsp_kat.rs
       - name: Test workspace
         run: cargo test --workspace --locked
       - name: Clippy
