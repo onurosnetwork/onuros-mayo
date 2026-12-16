@@ -16,6 +16,7 @@ impl core::fmt::Debug for GF16 {
 
 /// Precomputed multiplication table for GF(16): (a * b)
 /// Generated using polynomial modulus x^4 + x + 1 (0x13).
+#[cfg(test)]
 const MUL_TABLE: [[u8; 16]; 16] = [
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
@@ -94,6 +95,7 @@ impl GF16 {
     }
 }
 
+#[allow(clippy::suspicious_arithmetic_impl)]
 impl Add for GF16 {
     type Output = Self;
     #[inline(always)]
@@ -102,6 +104,7 @@ impl Add for GF16 {
     }
 }
 
+#[allow(clippy::suspicious_op_assign_impl)]
 impl AddAssign for GF16 {
     #[inline(always)]
     fn add_assign(&mut self, rhs: Self) {
@@ -109,6 +112,7 @@ impl AddAssign for GF16 {
     }
 }
 
+#[allow(clippy::suspicious_arithmetic_impl)]
 impl Sub for GF16 {
     type Output = Self;
     #[inline(always)]
@@ -117,6 +121,7 @@ impl Sub for GF16 {
     }
 }
 
+#[allow(clippy::suspicious_op_assign_impl)]
 impl SubAssign for GF16 {
     #[inline(always)]
     fn sub_assign(&mut self, rhs: Self) {
@@ -147,6 +152,7 @@ impl MulAssign for GF16 {
     }
 }
 
+#[allow(clippy::suspicious_arithmetic_impl)]
 impl Div for GF16 {
     type Output = Self;
     #[inline(always)]
