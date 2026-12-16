@@ -1,4 +1,4 @@
-﻿#![no_std]
+#![no_std]
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
@@ -64,11 +64,11 @@ impl F16 {
     /// Returns `F16::ZERO` if `self == F16::ZERO`.
     #[inline]
     pub const fn inv(self) -> Self {
-        let a2 = self.square();      // a^2
-        let a4 = a2.square();        // a^4
-        let a6 = a4.mul(a2);         // a^6
-        let a8 = a4.square();        // a^8
-        let a14 = a8.mul(a6);        // a^14
+        let a2 = self.square(); // a^2
+        let a4 = a2.square(); // a^4
+        let a6 = a4.mul(a2); // a^6
+        let a8 = a4.square(); // a^8
+        let a14 = a8.mul(a6); // a^14
         Self(a14.0 & 0x0F)
     }
 }
@@ -131,10 +131,7 @@ mod tests {
         let x = [F16::new(3), F16::new(7)];
         let y = [F16::new(5), F16::new(11)];
         // 2x2 matrix A in row-major order
-        let a = [
-            F16::new(2), F16::new(1),
-            F16::new(4), F16::new(9),
-        ];
+        let a = [F16::new(2), F16::new(1), F16::new(4), F16::new(9)];
 
         let got = eval_bilinear_f16(&x, &a, &y);
 
