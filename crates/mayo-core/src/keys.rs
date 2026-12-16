@@ -192,3 +192,24 @@ impl MayoKeyPair {
         Self::from_seed(&seed)
     }
 }
+
+
+#[cfg(test)]
+mod address_format_tests {
+    use super::MayoAddress;
+
+    #[test]
+    fn address_display_round_trips_full_canonical_address() {
+        let address = MayoAddress([0xAB; 32]);
+        let displayed = address.to_string();
+        assert_eq!(displayed.len(), 69);
+        assert!(displayed.starts_with("ONRS_"));
+        assert_eq!(MayoAddress::from_str(&displayed).unwrap(), address);
+    }
+
+    #[test]
+    fn address_parser_rejects_truncated_or_wrong_prefix_values() {
+        assert!(MayoAddress::from_str("onrs_m3_0011223344556677").is_err());
+        assert!(MayoAddress::from_str("ONRS_00112233").is_err());
+    }
+}
