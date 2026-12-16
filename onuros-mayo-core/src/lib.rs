@@ -1,4 +1,4 @@
-﻿#![no_std]
+#![no_std]
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 use zeroize::Zeroize;
@@ -41,14 +41,12 @@ impl F16 {
 
         let mut i = 0;
         while i < 4 {
-            if (b & 1) != 0 {
-                acc ^= a;
-            }
-            let carry = a & 0x08;
+            let bit_mask = 0u8.wrapping_sub(b & 1);
+            acc ^= a & bit_mask;
+            let carry = (a >> 3) & 1;
             a = (a << 1) & 0x0F;
-            if carry != 0 {
-                a ^= F16_POLY_MOD & 0x0F;
-            }
+            let reduction_mask = 0u8.wrapping_sub(carry);
+            a ^= (F16_POLY_MOD & 0x0F) & reduction_mask;
             b >>= 1;
             i += 1;
         }
@@ -66,11 +64,11 @@ impl F16 {
     /// Returns `F16::ZERO` if `self == F16::ZERO`.
     #[inline]
     pub const fn inv(self) -> Self {
-        let a2 = self.square();      // a^2
-        let a4 = a2.square();        // a^4
-        let a6 = a4.mul(a2);         // a^6
-        let a8 = a4.square();        // a^8
-        let a14 = a8.mul(a6);        // a^14
+        let a2 = self.square(); // a^2
+        let a4 = a2.square(); // a^4
+        let a6 = a4.mul(a2); // a^6
+        let a8 = a4.square(); // a^8
+        let a14 = a8.mul(a6); // a^14
         Self(a14.0 & 0x0F)
     }
 }
@@ -96,9 +94,6 @@ pub fn eval_bilinear_f16<const N: usize>(x: &[F16; N], a: &[F16], y: &[F16; N]) 
     let mut total = F16::ZERO;
 
     for (i, &xi) in x.iter().enumerate() {
-        if xi.value() == 0 {
-            continue;
-        }
         let row_offset = i * N;
         let mut row_acc = F16::ZERO;
         for (j, &yj) in y.iter().enumerate() {
@@ -136,10 +131,7 @@ mod tests {
         let x = [F16::new(3), F16::new(7)];
         let y = [F16::new(5), F16::new(11)];
         // 2x2 matrix A in row-major order
-        let a = [
-            F16::new(2), F16::new(1),
-            F16::new(4), F16::new(9),
-        ];
+        let a = [F16::new(2), F16::new(1), F16::new(4), F16::new(9)];
 
         let got = eval_bilinear_f16(&x, &a, &y);
 
