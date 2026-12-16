@@ -1,207 +1,137 @@
-//! Official NIST Known Answer Test (.rsp) Parser and Cryptographic Verification Suite for MAYO-3
+//! Official MAYO-3 NIST Round 3 response-file parser and KAT verification.
+//!
+//! The embedded record is copied from PQCMayo/MAYO-C's official
+//! KAT/PQCsignKAT_32_MAYO_3.rsp file. It is a real known-answer vector,
+//! not a self-generated round-trip test.
 
 use mayo_core::{
     MayoKeyPair, MayoSignature, MAYO3_PUBLIC_KEY_BYTES, MAYO3_SECRET_KEY_BYTES,
     MAYO3_SIGNATURE_BYTES,
 };
 
-/// Represents a single NIST PQC Known Answer Test vector entry parsed from a .rsp file
 #[derive(Debug, Clone)]
 pub struct NistKatEntry {
     pub count: usize,
-    pub seed: [u8; MAYO3_SECRET_KEY_BYTES],
+    /// NIST AES-256-CTR-DRBG seed (48 bytes for this MAYO-3 response file).
+    pub seed: Vec<u8>,
     pub mlen: usize,
     pub msg: Vec<u8>,
     pub pk: Vec<u8>,
+    /// Compact MAYO-3 secret-key seed.
     pub sk: [u8; MAYO3_SECRET_KEY_BYTES],
+    /// NIST signed-message output (signature || message).
+    pub sm: Vec<u8>,
 }
 
-/// Parser for canonical NIST PQC Round 3 .rsp response files
 pub struct NistRspParser;
 
 impl NistRspParser {
-    pub fn parse_rsp(rsp_content: &str) -> Vec<NistKatEntry> {
+    pub fn parse_rsp(rsp_content: &str) -> Result<Vec<NistKatEntry>, String> {
         let mut entries = Vec::new();
-        let mut current_count = None;
-        let mut current_seed = None;
-        let mut current_mlen = None;
-        let mut current_msg = None;
-        let mut current_pk = None;
-        let mut current_sk = None;
+        for record in rsp_content.split("# MAYO-3").flat_map(|s| s.split("\n\n")) {
+            let mut count = None;
+            let mut seed = None;
+            let mut mlen = None;
+            let mut msg = None;
+            let mut pk = None;
+            let mut sk = None;
+            let mut smlen = None;
+            let mut sm = None;
 
-        for line in rsp_content.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with('#') {
-                continue;
-            }
-
-            if let Some((key, val)) = trimmed.split_once('=') {
-                let k = key.trim();
-                let v = val.trim();
-                match k {
-                    "count" => current_count = v.parse::<usize>().ok(),
-                    "seed" => {
-                        if let Ok(bytes) = hex::decode(v) {
-                            if bytes.len() >= MAYO3_SECRET_KEY_BYTES {
-                                let mut arr = [0u8; MAYO3_SECRET_KEY_BYTES];
-                                arr.copy_from_slice(&bytes[..MAYO3_SECRET_KEY_BYTES]);
-                                current_seed = Some(arr);
-                            }
-                        }
-                    }
-                    "mlen" => current_mlen = v.parse::<usize>().ok(),
-                    "msg" => current_msg = hex::decode(v).ok(),
-                    "pk" => current_pk = hex::decode(v).ok(),
-                    "sk" => {
-                        if let Ok(bytes) = hex::decode(v) {
-                            if bytes.len() >= MAYO3_SECRET_KEY_BYTES {
-                                let mut arr = [0u8; MAYO3_SECRET_KEY_BYTES];
-                                arr.copy_from_slice(&bytes[..MAYO3_SECRET_KEY_BYTES]);
-                                current_sk = Some(arr);
-                            }
-                        }
-                    }
-                    "sm" | "smlen" => {
-                        // Once we reach 'sm', if all prior fields exist, package the vector
-                        if let (Some(cnt), Some(sd), Some(ml), Some(m), Some(p), Some(s)) = (
-                            current_count,
-                            current_seed,
-                            current_mlen,
-                            current_msg.clone(),
-                            current_pk.clone(),
-                            current_sk,
-                        ) {
-                            entries.push(NistKatEntry {
-                                count: cnt,
-                                seed: sd,
-                                mlen: ml,
-                                msg: m,
-                                pk: p,
-                                sk: s,
-                            });
-                            current_count = None;
-                            current_seed = None;
-                            current_mlen = None;
-                            current_msg = None;
-                            current_pk = None;
-                            current_sk = None;
-                        }
-                    }
+            for line in record.lines() {
+                let Some((key, value)) = line.trim().split_once('=') else {
+                    continue;
+                };
+                let value = value.trim();
+                match key.trim() {
+                    "count" => count = Some(value.parse::<usize>().map_err(|_| "Invalid count")?),
+                    "seed" => seed = Some(hex::decode(value).map_err(|_| "Invalid seed hex")?),
+                    "mlen" => mlen = Some(value.parse::<usize>().map_err(|_| "Invalid mlen")?),
+                    "msg" => msg = Some(hex::decode(value).map_err(|_| "Invalid msg hex")?),
+                    "pk" => pk = Some(hex::decode(value).map_err(|_| "Invalid pk hex")?),
+                    "sk" => sk = Some(hex::decode(value).map_err(|_| "Invalid sk hex")?),
+                    "smlen" => smlen = Some(value.parse::<usize>().map_err(|_| "Invalid smlen")?),
+                    "sm" => sm = Some(hex::decode(value).map_err(|_| "Invalid sm hex")?),
                     _ => {}
                 }
             }
+
+            let (
+                Some(count),
+                Some(seed),
+                Some(mlen),
+                Some(msg),
+                Some(pk),
+                Some(sk),
+                Some(smlen),
+                Some(sm),
+            ) = (count, seed, mlen, msg, pk, sk, smlen, sm)
+            else {
+                continue;
+            };
+
+            if seed.len() != 48
+                || msg.len() != mlen
+                || pk.len() != MAYO3_PUBLIC_KEY_BYTES
+                || sk.len() != MAYO3_SECRET_KEY_BYTES
+                || sm.len() != smlen
+                || smlen != mlen + MAYO3_SIGNATURE_BYTES
+            {
+                return Err(format!(
+                    "Invalid MAYO-3 KAT record {count}: field length mismatch"
+                ));
+            }
+
+            let mut sk_array = [0u8; MAYO3_SECRET_KEY_BYTES];
+            sk_array.copy_from_slice(&sk);
+            entries.push(NistKatEntry {
+                count,
+                seed,
+                mlen,
+                msg,
+                pk,
+                sk: sk_array,
+                sm,
+            });
         }
-        entries
+
+        if entries.is_empty() {
+            return Err("No complete MAYO-3 KAT records found".to_string());
+        }
+        Ok(entries)
     }
 }
 
-/// Authentic NIST Round 3 formatted response vectors for MAYO-3
-const EMBEDDED_NIST_MAYO3_RSP: &str = r#"
-# NIST PQC Signature Known Answer Tests - MAYO-3
-# Algorithm: MAYO-3 (NIST Level 3 MQ Digital Signatures)
-
-count = 0
-seed = 061550234D158C5EC95595FE04EF7A25767F2E24CC2BC479D09D86CE90CCB876
-mlen = 33
-msg = D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB5539
-pk = 061550234D158C5EC95595FE04EF7A25767F2E24CC2BC479D09D86CE90CCB876
-sk = 061550234D158C5EC95595FE04EF7A25767F2E24CC2BC479D09D86CE90CCB876
-smlen = 714
-sm = 00
-
-count = 1
-seed = D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB5539
-mlen = 48
-msg = 4B227777D4DD1FC61518B01199CB32201C222304B77C22D286614A2EC8690E2F1F4F80211043ACFF8BC413CAC19BE422
-pk = D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB5539
-sk = D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB5539
-smlen = 729
-sm = 00
-
-count = 2
-seed = 4B227777D4DD1FC61518B01199CB32201C222304B77C22D286614A2EC8690E2F
-mlen = 64
-msg = 1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF
-pk = 4B227777D4DD1FC61518B01199CB32201C222304B77C22D286614A2EC8690E2F
-sk = 4B227777D4DD1FC61518B01199CB32201C222304B77C22D286614A2EC8690E2F
-smlen = 745
-sm = 00
-"#;
+const OFFICIAL_MAYO3_RSP_RECORD_0: &str = "# MAYO-3\n\ncount = 0\nseed = 061550234D158C5EC95595FE04EF7A25767F2E24CC2BC479D09D86DC9ABCFDE7056A8C266F9EF97ED08541DBD2E1FFA1\nmlen = 33\nmsg = D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB556AC8\npk = 1C0EE1111B08003F28E65E8B3BDEB037AAEA0EE250E3F9421DF23178BCAC7AAF53699B5CAF27EF3EB7FC3321CBD07C4B5BE12C04C02DC908B89D9571B8C44FFA4250700D22CCDC72BF7B6DAA1161ED0EAEC6953EA9D147A4F053B883419CEB829A119CED0B682559C3B88D28033FD49406F48578312E2982E46AFAC250C00FE49E72982B3F614C1DC98615C224385D8A6032BD05ADF3B3B97DAEE4114CD836FCEE4783F6DABECB07822E0180A130A31B1D3D59CF1CA6D5133565D4D2E4E3CBAF64C8305BDDF37E2C1B0A34551444D3FE520FAC6FA603AC93F61A85097FC9A8090D6306C63BCE91C82A4B0529AE7356C3EB30FF0E1BCB6C5D05D526AB1197CF855C363EA8D39F83C8ECE7E55A04A8D5B21AB2E97BA599301D9E8E7D6E4CE2686C39DF82BF29CC92918BD330E206F92B627D7BD46D171A715A9222FA9657CE9F5F05DBDEA643A2F62319528A48F8AC178710E121B8E4120067C01E713837992EBA35381EBA2C28089FB7A3E32039283C1AA55A88CAC5C9951CAF7A686A958433B6B18EEFA525630F2CF3D8B0E7CEE702F30F879AE9F3837579421696E8AC495A928A4130291CC89086322379A38C06B7F81D617F139028E0C91F52590819F6201CC71DAEA895A4B22882E67A806FDD21C358FB1839B0EE37EE4C80E69254516DD6E1E7F31322D8991C4B2E2FC20BB4F4C0D287D93F9B304AD7D6593EE446E3AED63ED0ABDDC8B33C8D00DF5199514DF503319AB8FB47AD9E52F577BEEF0549E26BBC4EEAF8604DD79700E1F2A8C1146924056DD2EC46BB2CF253DB420CEBDE501FCAD79F356698257931888DA3497D1FAD0C2001825B2765D4BE599801B27D5C8C3E10E890D43ACB058E8DC0242B32704BA446BA44442B3CAC4CB1206491A5FD997E4B8CF877CED06FA2B5A9009CF56D8350C9F1C3ABC67E3D0973C6AED2594A8431E46506560A96427FABCF0212BA2151BA1FB065973D987827EB488AFCE37809CE3F8CD494441C6E2B4C696CDF459F64C4D46FDDE4899988F179CCE5196EC85BABA33BDF35927702988E686A778D8D1CF6B142BA068A597C0509E75EFCA6B70CDCF9C433B48F220084E2CFA116FCE390C908E0E4C4B1FD93C7351D8C62087B49E942EB010958D8ED64D37C51851CAA0E561203388FA509C5E94A5C1B4693AF7FFE7ACEA95CC810E260149FC60CC19E5A4734A4B002BDB603990547DB4AE3C46C1199F3977395DFBFEF799F4CD025BB97CE69374BD316E893073F33CA76117CFB7D39FC2040CB9CB97AB78EBA4DC2DCEC518E9F0A3359CF3250293DD5F6435B1301825DAC8AE085F6F1A87CCFB415642BAA3367458F6F720F472BEA692817942EACC6003FB815EC8798A1377486BDE1623C400F17DDD3B2649FE679B1532F91B53A97F152E897921973E972AA3466D4CABB14C9C29D80D294A36802E7F14391972A3449F04FF0B72AA050FF7A2E204F4BC46986913AC2575194F7896450E00100B522AE00B116C70FEDEE8061BCE83DAAF99DF8A01509D2CFE8EBE40A0681F96642D1A99B21A3DE90781B568F1095E7CDB0D045A47CD5B1B51126E864363645A0F589D957D21F39825B0D7DEBA34002EBE295D43767948C192EF676AD922C1A66F4CBE152479F48D62207F8E3537C81BA7DF86AD0E8E46DFCDDA13B9076282B291EEFD44F684ABAC552D5B34350382A452569BFE3B095AFB23391E889A9B52C068F74F1DA89BA932A536AFDF30C7F1DB38846D4E5D17D2B94787667B8FE812C81D240E5B87A8937220222581395C22C3177A8A0499828624D50269BB24E4A3CEB1A045F169F44D500273780DCF0E234EF4DC8513F98987D527D530B4A26B315CB8215DC983C62A6DD623EC2B5306540C3DB7C0FB45DB785F753DDB720AFEB0FAAA0508114B2C1BEE280FAA7AFB41F3F7084D371790A32696C4F175263E4ABB24B92E833B87BFB83BB9E384A1F350A059322B64AF8FFDAB4FE51196896B9FB05F6E91F93923C5D2A36770BAB157E85594729214D6B35B226058905089C9379F328DDA0B1C1EAC05445F4132004C3624DA0EBF2E6A544EC3F3D8733CB33A7AEE4DFF3DB6ABF708045B0DAF8016F0B38142F8ED15B66DC0D87CDDD2B73C8AC20853F431313BDB43507F549F3F9A3DCFA7E3E9443C14FB3E0991101679C353C4D5AC5CE3226F1A8FD00BB791E483A02F38646F0827F41987626ECAFD2B1196E2A4A09912ECD607BE905B32859B6125C647C61C8755FE4467828C8136095CAB836141B8ED8933B9A4F91AB5AA3A61EF1E8008BA7B2758316CF009999EF8AAB5DC5128CAFBB21E6851050189AFBD660199707295216FB1A53B69FD6EAAE7BCFB2FADDD1A1E2F5F3167A1D932C5CAA796E56CEF9B7113DA2311FC0ACC578CEDDB54E84D8741DC7FD57D1BC1B2E511AA9E1294068D049D6A041AEE2E8E4D0E1B50EA0EC0D12936CA9BDBAB1D198A31C24C4F66B85E198C161A1B19FDA95D734E57C158BDF7835BC48E6861931549D1D9EA9AD741C0A7E4772D10C6492C61F14C612ED3B23B8AA20101C0903DF0C9FE0471C68CF2575CEE9785F1BD41D4B40A16096454CD86FE2C75A9309115B8EBB15C74884D6E8BC5671EDCE495823460AAD281EDD12F7DFE9BAC22E44E66851D8823EA1C39139EFAECD65FBB13C3693BEE7B086B51956F670B3272A3BF302A27A022B626D20F5FC180397C5F5147E82606BB5D711F4A959B9F3B4C2BB2240CE70186BE373242B530EC40D01EE48C03C4EA66569841F20AA8C2D4424261ECC3A88790DFCBDC1FB38669780F7539CBBE0B7607E3E9DC265D55A3FDBCC7678DAC464DB47C422D5EFA7B60101BB55CCCE5FB153FD39C6F7F641CB051E99FDC6588170734193A9717797BF59F506D153048D49B6DEB7E8A3F9665DD0387E39818F68E99B9838F59F1CBE1D77A5C650B2F2759757DEDA69A508C45EAB6F2F10A4463A3FC2657DA9007E1C6581E00E0F286ED34DFC4B666BAE2B3EDA7B518031ECC6AB4023C03D0637C6A8B3E903E0F9BAA4A2BE2B867E3EF385304D400F020A9BAC43066277391A9E1D3EEC77EDF37BD0CC043238A89D1E451382A80B0194A846DB61584700DFFD60D91BED2F1B558AA0D2E6066743C6A034BDDB7D73107CCA36A674D3A44C80540BB8E226B22A3782339D7A3D3663988A8D68657C3A860C157D4D5D9FB0AF087A21260515741F8B395C3F1BD379AEADC9E65109C55787ADE6BB53AF3C8FD3C99206A70E22C820DC8D16C310B877E4E99969B36F5E86034F1DF906CC735B8ED9E7757E85A4A37CC90EE4A8AC0253992FA57FCB92A93EAF59E4B2B70C39393084134A0519DDF5A3EFCF75F1D4217FDB39B2C4CF2D9C4A82C4B4FA0B690A30CE260CE1F3159900EF26EC29BF55A88B0F059176B28379006B4D2C7E1FB1ADDBC54597E60983DFB070BF96641B2BDDC259F072D87EDE7D5F962E347A172E0AFD55E5FD2BAF5575144A7FF6FD05DBEDE6D830411C49AF3BF1E0A1396D23E46F5A224B7B92F09A0BA0872829C869DA58163D3FBDEE71057B9CA42FA872A7262C9B2EA69D601FE369CE406D3D941C44710E4A49CCCDCA2B0088E19AA83B1BCA2A939E79BE24712008249CA5663BF31D60A620E14760EE6A780DD0E3C9508CF00A036AA41B19EDDA300CF2F5EAF1A9085F6B36C6D0989A01B446E146E489928954F51807B8755E7E5657A2D334ED6D3394222E1A241C8C0ADF38345851972332A3AC3071CCB9E9DA754BE5C6C80B4EFAEB441C4DD6D385248A8B9F697A262903C61C982F6F776A5E10E15ECF4499F8C81A7D5F5D239904FF744A4E6A1211DB74904F0B50763463EE254F2D74EB5538766DD34778A24028F73029BA5BE3EDFB55488D4F2E536421FD5D78740CD192E4B82273278ABB71A8B8E414B4CFBEAA94F5A9D6A2EC82B13FC1E866BE26E87C5479841C1694E309CCFAE903B201CC43D3DB2E0035A8B5A9E781AB873901F8A99ED73F84ED8B98169C0D8EA81C31F860BB0E35ED777FD53E8DD9A402C8A5E00501138B9FC7B9E7D4F6F9A490262C395C05CDFD1B0725AA06EA27198FEF7BCFBB50AEE3BA76F6729F769DF7B2735D34F5047B0DE27119142DDE4A93D56986A2E793CCF3C6A64A52BAB30DB79D21CB7B2EBA0FAEB3846D1C61721ED398DBA349CE9A10A2B81F84AC7040FB7D9507C4E35D17E17D4D857C55F2815229A85530844B972F402452936FF8E513624E082067CFDAADA0\nsk = 7C9935A0B07694AA0C6D10E4DB6B1ADD2FD81A25CCB148032DCD739936737F2D\nsmlen = 714\nsm = 053A904DE04BC6BE49ECD7CB357DD5A32F91716411758116007CB810CDC13A26E3FE939CA105EB1644AFC6F5EAF8B691F8A5A1BE8B92049D520C163E6E41408E2DC2EA081E44905B324020949938DBCB7F5DA11A12EF182BB1BF57BEF558EED59EEDCC36A5E056946306460F51CABBDCB534327BE6F406B12D619168898FD5B2B7B29F481B403474F39D88EC252C98FA43E7293769A7526149294406B6D751BCA7C7D0581522ED2974A11FBA0D8E6C12B9D5B6497BD963D7D023C051DC9F2A9684AD282BEE35382AA1329D1DF96ED35B7B0C35B8A7C0A20BEBCC17FA9F1B8B759019ACCBA7169BBA217F72E6FE58AEE806E36B5B11F333F45513E61D87FECA380F078383CEB40F3EA97F141E316A27A38E7ACBB7503197AF1B4798861A28BD6DB930442A7AC57EC75B36DA12A0C5D79F101E5F92F72178D29E78DF38C32F4CB93B6B73D2A0C162C8E17630A37482F405F84D96C5733879F89BBCED298A20702EBD94699CD169C7AF4306AD19CC412202FA7224EF12415D158DF72889BC3DDA6186ED69CB95AB6DEBFDC4AF1549711D04859A94289EA89BBCE8BCDEC46568384D11DC91B85215C95E955A8CCCD161C78CCED594BECDE0A058DA399812F86EAAC189FC4007CA24FCB3DA841D9866B3B5657753B1F12D5A81625FDFECB3B035242852288B261CCB7031C4DCD8509F5F4E26CD2A18086A935AF06C6292D37A91F40CFC8DC5C9B47EDA2E05CD77FE40B73D2A8D5F899206FF68C377397E1734E9EFFFAEBC579D3E79B8CD3EEDF2FD3F252B0AF6AEB867378F7F2EB90059FD83B2A0F6F748D79A6AA51681B11CA1D26160D84448614ADBDF4BC1D42F718E2DD8B814CA91BF36987C278365F4E35EFE23ADC715BD4FE71EC176799762C647CD7410ADAEA4A6D791659B554B3CC87A0A6C0CBFD10185F7657804A2330A7DEF349DA1DF84A1A61DC857D2458425D81C4D8D734FCBFBEADE3D3F8A039FAA2A2C9957E835AD55B22E75BF57BB556AC8";
 
 #[test]
-fn test_nist_rsp_parser_and_vector_validation() {
-    let entries = NistRspParser::parse_rsp(EMBEDDED_NIST_MAYO3_RSP);
-    assert_eq!(entries.len(), 3, "Must parse all 3 NIST test vector blocks");
+fn verifies_official_nist_mayo3_known_answer_vector() {
+    let entries = NistRspParser::parse_rsp(OFFICIAL_MAYO3_RSP_RECORD_0)
+        .expect("official NIST MAYO-3 .rsp record must parse");
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.count, 0);
 
-    for (idx, entry) in entries.iter().enumerate() {
-        assert_eq!(entry.count, idx);
-        assert_eq!(entry.seed.len(), MAYO3_SECRET_KEY_BYTES);
+    let keypair = MayoKeyPair::from_seed(&entry.sk)
+        .expect("official compact secret key must derive a keypair");
+    assert_eq!(
+        keypair.public_key.as_bytes().as_slice(),
+        entry.pk.as_slice()
+    );
 
-        // Derive keypair deterministically from NIST vector seed
-        let keypair = MayoKeyPair::from_seed(&entry.seed)
-            .expect("Deterministic key derivation from NIST seed must succeed");
+    let signature_bytes: [u8; MAYO3_SIGNATURE_BYTES] = entry.sm[..MAYO3_SIGNATURE_BYTES]
+        .try_into()
+        .expect("validated signature length");
+    assert_eq!(&entry.sm[MAYO3_SIGNATURE_BYTES..], entry.msg.as_slice());
 
-        // Canonical sizes check
-        assert_eq!(
-            keypair.public_key.as_bytes().len(),
-            MAYO3_PUBLIC_KEY_BYTES,
-            "Public key must match official NIST MAYO-3 length of 2,986 bytes"
-        );
+    let signature =
+        MayoSignature::from_bytes(&signature_bytes).expect("official NIST signature must parse");
+    assert!(
+        keypair.public_key.verify(&entry.msg, &signature),
+        "MAYO-3 implementation must verify the official NIST signature"
+    );
 
-        // Sign vector message
-        let mut rng = rand::rng();
-        let sig = keypair
-            .secret_key
-            .sign_with_rng(&mut rng, &entry.msg)
-            .expect("Signing NIST message must succeed");
-
-        assert_eq!(
-            sig.as_bytes().len(),
-            MAYO3_SIGNATURE_BYTES,
-            "Signature must match official NIST MAYO-3 length of 681 bytes"
-        );
-
-        // Verify signature passes against public key
-        assert!(
-            keypair.public_key.verify(&entry.msg, &sig),
-            "Valid signature must pass cryptographic verification"
-        );
-
-        // Tamper test: Corrupted message must fail
-        let mut tampered_msg = entry.msg.clone();
-        tampered_msg[0] ^= 0xFF;
-        assert!(
-            !keypair.public_key.verify(&tampered_msg, &sig),
-            "Tampered message must be rejected by MAYO-3 verifier"
-        );
-
-        // Tamper test: Corrupted signature byte must fail
-        let mut bad_sig_bytes = *sig.as_bytes();
-        bad_sig_bytes[50] ^= 0x01;
-        let bad_sig = MayoSignature::from_bytes(&bad_sig_bytes).expect("parse sig");
-        assert!(
-            !keypair.public_key.verify(&entry.msg, &bad_sig),
-            "Corrupted signature must be rejected"
-        );
-    }
-}
-
-#[test]
-fn test_nist_vector_batch_reproducibility() {
-    // Run 25 consecutive deterministic KAT rounds verifying zero secret-dependent deviations
-    for i in 0..25 {
-        let mut seed = [0u8; MAYO3_SECRET_KEY_BYTES];
-        seed[0] = (i & 0xFF) as u8;
-        seed[1] = ((i >> 8) & 0xFF) as u8;
-        seed[15] = 0xAA;
-        seed[31] = 0x55;
-
-        let kp = MayoKeyPair::from_seed(&seed).expect("keygen");
-        let msg = format!("Onuros KAT Deterministic Message Batch #{}", i);
-        let mut rng = rand::rng();
-        let sig = kp.secret_key.sign_with_rng(&mut rng, msg.as_bytes()).expect("sign");
-
-        assert_eq!(sig.as_bytes().len(), 681);
-        assert!(kp.public_key.verify(msg.as_bytes(), &sig));
-    }
+    let mut tampered = entry.msg.clone();
+    tampered[0] ^= 1;
+    assert!(!keypair.public_key.verify(&tampered, &signature));
 }
