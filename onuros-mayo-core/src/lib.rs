@@ -41,14 +41,12 @@ impl F16 {
 
         let mut i = 0;
         while i < 4 {
-            if (b & 1) != 0 {
-                acc ^= a;
-            }
-            let carry = a & 0x08;
+            // Convert each secret bit to an all-zero/all-one mask instead of
+            // branching or indexing a secret-dependent lookup table.
+            acc ^= a & 0u8.wrapping_sub(b & 1);
+            let carry = (a >> 3) & 1;
             a = (a << 1) & 0x0F;
-            if carry != 0 {
-                a ^= F16_POLY_MOD & 0x0F;
-            }
+            a ^= (F16_POLY_MOD & 0x0F) & 0u8.wrapping_sub(carry);
             b >>= 1;
             i += 1;
         }
@@ -96,9 +94,6 @@ pub fn eval_bilinear_f16<const N: usize>(x: &[F16; N], a: &[F16], y: &[F16; N]) 
     let mut total = F16::ZERO;
 
     for (i, &xi) in x.iter().enumerate() {
-        if xi.value() == 0 {
-            continue;
-        }
         let row_offset = i * N;
         let mut row_acc = F16::ZERO;
         for (j, &yj) in y.iter().enumerate() {
